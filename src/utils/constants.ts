@@ -1,0 +1,48 @@
+export type GameState = 'idle' | 'running' | 'jumping' | 'landed' | 'fouled'
+
+export type AirAction = 'none' | 'tuck' | 'stride'
+
+export const PHYSICS = {
+  GRAVITY: 0.6,
+  MAX_RUN_SPEED: 14,
+  RUN_ACCELERATION: 0.15,
+  JUMP_ANGLE_MIN: 35,
+  JUMP_ANGLE_MAX: 55,
+  JUMP_ANGLE_OPTIMAL: 45,
+  PIXELS_PER_METER: 50,
+  AIR_ACTION_MULTIPLIER_TUCK: 1.08,
+  AIR_ACTION_MULTIPLIER_STRIDE: 1.15,
+}
+
+export const SCENE = {
+  GROUND_HEIGHT: 120,
+  TRACK_WIDTH: 800,
+  TAKE_OFF_BOARD_WIDTH: 20,
+  SAND_PIT_WIDTH: 400,
+  START_OFFSET: 80,
+  TAKE_OFF_BOARD_POSITION: 600,
+}
+
+export const ANIMATION = {
+  RUN_FRAME_COUNT: 4,
+  FRAME_INTERVAL: 6,
+}
+
+export const COLORS = {
+  SKY_TOP: '#4FC3F7',
+  SKY_BOTTOM: '#FFB74D',
+  TRACK: '#E53935',
+  TRACK_LINE: '#FFFFFF',
+  SAND_PIT: '#FDD835',
+  SAND_PIT_DARK: '#F9A825',
+  GRASS: '#66BB6A',
+  GRASS_DARK: '#43A047',
+  TAKE_OFF_BOARD: '#FFFFFF',
+  TAKE_OFF_LINE: '#E53935',
+  ATHLETE_SKIN: '#FFCC80',
+  ATHLETE_CLOTHES: '#E53935',
+  ATHLETE_SHOES: '#333333',
+  ATHLETE_HAIR: '#3E2723',
+}
+
+export const STORAGE_KEY = 'long_jump_best_record'
