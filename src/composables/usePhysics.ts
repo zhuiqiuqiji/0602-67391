@@ -43,11 +43,11 @@ export function usePhysics() {
     sandParticles.value = []
   }
 
-  const accelerate = () => {
+  const accelerate = (dt: number) => {
     if (runSpeed.value < PHYSICS.MAX_RUN_SPEED) {
-      runSpeed.value = Math.min(PHYSICS.MAX_RUN_SPEED, runSpeed.value + PHYSICS.RUN_ACCELERATION)
+      runSpeed.value = Math.min(PHYSICS.MAX_RUN_SPEED, runSpeed.value + PHYSICS.RUN_ACCELERATION * dt)
     }
-    athlete.value.x += runSpeed.value
+    athlete.value.x += runSpeed.value * dt
   }
 
   const checkFoul = (): boolean => {
@@ -72,23 +72,24 @@ export function usePhysics() {
     if (airAction.value === 'none') {
       airAction.value = action
       if (action === 'tuck') {
-        athlete.value.vy -= 1.5
+        athlete.value.vx *= PHYSICS.AIR_ACTION_MULTIPLIER_TUCK
+        athlete.value.vy += 2
       } else if (action === 'stride') {
-        athlete.value.vx *= 1.05
-        athlete.value.vy -= 1
+        athlete.value.vx *= PHYSICS.AIR_ACTION_MULTIPLIER_STRIDE
+        athlete.value.vy += 1.2
       }
     }
   }
 
-  const updateJumping = (): 'flying' | 'landing' => {
-    athlete.value.vy -= PHYSICS.GRAVITY
-    athlete.value.x += athlete.value.vx
-    athlete.value.y += athlete.value.vy
+  const updateJumping = (dt: number): 'flying' | 'landing' => {
+    athlete.value.vy -= PHYSICS.GRAVITY * dt
+    athlete.value.x += athlete.value.vx * dt
+    athlete.value.y += athlete.value.vy * dt
 
     if (airAction.value === 'stride') {
-      athlete.value.rotation += 0.05
+      athlete.value.rotation += 0.05 * dt
     } else if (airAction.value === 'tuck') {
-      athlete.value.rotation += 0.15
+      athlete.value.rotation += 0.15 * dt
     }
 
     if (athlete.value.y <= 0) {
@@ -116,14 +117,14 @@ export function usePhysics() {
     }
   }
 
-  const updateSandParticles = () => {
+  const updateSandParticles = (dt: number) => {
     sandParticles.value = sandParticles.value
       .map((p) => ({
         ...p,
-        x: p.x + p.vx,
-        y: p.y + p.vy,
-        vy: p.vy - 0.4,
-        size: p.size * 0.98,
+        x: p.x + p.vx * dt,
+        y: p.y + p.vy * dt,
+        vy: p.vy - 0.4 * dt,
+        size: p.size * Math.pow(0.98, dt),
       }))
       .filter((p) => p.y > 0 && p.size > 0.5)
   }

@@ -4,13 +4,14 @@ import { useGameState } from '@/composables/useGameState'
 import { usePhysics } from '@/composables/usePhysics'
 import { useInput } from '@/composables/useInput'
 import { useRenderer } from '@/composables/useRenderer'
-import { PHYSICS } from '@/utils/constants'
+import { PHYSICS, SCENE } from '@/utils/constants'
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const containerRef = ref<HTMLDivElement | null>(null)
 const frameCount = ref(0)
 const cameraX = ref(0)
 let animationId: number | null = null
+let lastTimestamp = 0
 
 const {
   bestRecord,
@@ -38,6 +39,8 @@ const speedPercent = computed(() => {
 
 const athleteX = computed(() => physics.athlete.value.x)
 
+const boardWarningThreshold = computed(() => SCENE.TAKE_OFF_BOARD_POSITION * 0.8)
+
 const speedColor = computed(() => {
   const p = speedPercent.value
   if (p < 50) return '#4CAF50'
@@ -58,8 +61,14 @@ const updateCamera = () => {
   cameraX.value += (targetX - cameraX.value) * 0.1
 }
 
-const gameLoop = () => {
+const gameLoop = (timestamp: number) => {
   frameCount.value++
+
+  if (lastTimestamp === 0) lastTimestamp = timestamp
+  const elapsed = timestamp - lastTimestamp
+  lastTimestamp = timestamp
+  const rawDt = elapsed / (1000 / PHYSICS.TARGET_FPS)
+  const dt = Math.min(rawDt, 3)
 
   if (isIdle.value) {
     if (input.isSpacePressed.value) {
@@ -69,11 +78,11 @@ const gameLoop = () => {
 
   if (isRunning.value) {
     if (input.isSpacePressed.value) {
-      physics.accelerate()
+      physics.accelerate(dt)
     }
 
     const spaceReleased = input.consumeSpaceRelease()
-    const isNearBoard = physics.athlete.value.x > 500
+    const isNearBoard = physics.athlete.value.x > SCENE.TAKE_OFF_BOARD_POSITION * 0.8
 
     if (spaceReleased && isNearBoard) {
       if (physics.checkFoul()) {
@@ -86,7 +95,7 @@ const gameLoop = () => {
       foul('起跳过早！')
     }
 
-    if (physics.athlete.value.x > 640 && input.isSpacePressed.value) {
+    if (physics.athlete.value.x > SCENE.TAKE_OFF_BOARD_POSITION + SCENE.TAKE_OFF_BOARD_WIDTH && input.isSpacePressed.value) {
       foul('踩线犯规！')
     }
   }
@@ -97,7 +106,7 @@ const gameLoop = () => {
       physics.applyAirAction(airAction)
     }
 
-    const result = physics.updateJumping()
+    const result = physics.updateJumping(dt)
     if (result === 'landing') {
       const distance = physics.calculateDistance()
       if (distance > 0) {
@@ -109,7 +118,7 @@ const gameLoop = () => {
   }
 
   if (isLanded.value || isFouled.value) {
-    physics.updateSandParticles()
+    physics.updateSandParticles(dt)
   }
 
   updateCamera()
@@ -139,6 +148,7 @@ const handleRestart = () => {
   input.resetInput()
   cameraX.value = 0
   frameCount.value = 0
+  lastTimestamp = 0
 }
 
 watch(
@@ -219,7 +229,7 @@ onBeforeUnmount(() => {
 
       <div v-if="isRunning" class="run-hint">
         <div class="run-text">继续按住加速，在踏板处松开起跳！</div>
-        <div class="board-warning" v-if="athleteX > 480">
+        <div class="board-warning" v-if="athleteX > boardWarningThreshold">
           ⚠️ 即将到达踏板！
         </div>
       </div>
