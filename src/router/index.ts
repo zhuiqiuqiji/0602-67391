@@ -1,23 +1,44 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomePage from '@/pages/HomePage.vue'
+import MainMenu from '@/pages/MainMenu.vue'
+import SoloGame from '@/pages/SoloGame.vue'
+import TrainingMode from '@/pages/TrainingMode.vue'
+import VersusMode from '@/pages/VersusMode.vue'
+import ChampionshipMode from '@/pages/ChampionshipMode.vue'
+import OnlineMode from '@/pages/OnlineMode.vue'
 
-// 定义路由配置
 const routes = [
   {
     path: '/',
-    name: 'home',
-    component: HomePage,
+    name: 'menu',
+    component: MainMenu,
   },
   {
-    path: '/about',
-    name: 'about',
-    component: {
-      template: '<div class="text-center text-xl p-8">About Page - Coming Soon</div>',
-    },
+    path: '/solo',
+    name: 'solo',
+    component: SoloGame,
+  },
+  {
+    path: '/training',
+    name: 'training',
+    component: TrainingMode,
+  },
+  {
+    path: '/versus',
+    name: 'versus',
+    component: VersusMode,
+  },
+  {
+    path: '/championship',
+    name: 'championship',
+    component: ChampionshipMode,
+  },
+  {
+    path: '/online',
+    name: 'online',
+    component: OnlineMode,
   },
 ]
 
-// 创建路由实例
 const router = createRouter({
   history: createWebHistory(),
   routes,
