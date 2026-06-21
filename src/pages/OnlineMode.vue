@@ -2,29 +2,39 @@
 import { ref, computed, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import LongJumpGame from '@/components/LongJumpGame.vue'
-import type { AirAction } from '@/utils/constants'
+import { useOnlinePeer } from '@/composables/useOnlinePeer'
+import { simulateAIJump } from '@/composables/useAIOpponent'
+import { ATHLETES_POOL, WIND } from '@/utils/constants'
+import type { AirAction, ATHLETE } from '@/utils/constants'
 
 const router = useRouter()
 const phase = ref<'lobby' | 'create' | 'waiting' | 'play' | 'result'>('lobby')
-const matchMode = ref<'online' | 'local'>('online')
+const onlineMode = ref<'peer' | 'ai' | 'local'>('peer')
 const gameRef = ref<InstanceType<typeof LongJumpGame> | null>(null)
 
-// 在线房间模拟
-const roomId = ref('')
+const peer = useOnlinePeer()
+const joinRoomIdInput = ref('')
 const isHost = ref(false)
+const opponentJoined = ref(false)
+const aiAthlete = ref<ATHLETE | null>(null)
 const players = ref<Array<{ id: string; name: string; ready: boolean; isSelf: boolean }>>([])
 
-// 本地双人 & 比赛通用
 const totalRounds = 6
 const currentRound = ref(0)
 const currentPlayerIdx = ref(0)
+
 interface PlayerResult {
   name: string
   flag: string
   color: string
   rounds: Array<{ distance: number | null; foul: boolean; wind: number }>
   best: number | null
+  isSelf: boolean
+  isAI: boolean
+  aiAthlete?: ATHLETE
+  peerId?: string
 }
+
 const playerResults = ref<PlayerResult[]>([])
 const lastJumpResult = ref<{ player: string; distance: number | null; foul: boolean; wind: number } | null>(null)
 
@@ -34,48 +44,45 @@ const generateRoomId = () => {
 }
 
 const createRoom = () => {
-  roomId.value = generateRoomId()
+  const id = generateRoomId()
+  onlineMode.value = 'peer'
   isHost.value = true
-  matchMode.value = 'online'
-  players.value = [
-    { id: 'p1', name: '你（房主）', ready: true, isSelf: true },
-  ]
-  setTimeout(() => {
-    players.value.push({ id: 'p2', name: '随机匹配用户 #' + Math.floor(Math.random() * 9999), ready: false, isSelf: false })
-    phase.value = 'waiting'
-    setTimeout(() => {
-      if (players.value[1]) players.value[1].ready = true
-      setTimeout(() => startMatch(['你', players.value[1]?.name.replace('随机匹配用户', '对手') || '对手'], 'online'), 700)
-    }, 2200)
-  }, 300)
-  phase.value = 'create'
+  opponentJoined.value = false
+  peer.join(id)
+  players.value = [{ id: 'self', name: '你（房主）', ready: true, isSelf: true }]
+  phase.value = 'waiting'
 }
 
-const joinRoom = () => {
-  roomId.value = generateRoomId()
+const handleJoinRoom = () => {
+  const id = joinRoomIdInput.value.trim().toUpperCase()
+  if (!id) return
+  onlineMode.value = 'peer'
   isHost.value = false
-  matchMode.value = 'online'
-  players.value = [
-    { id: 'p1', name: '房主', ready: true, isSelf: false },
-    { id: 'p2', name: '你', ready: false, isSelf: true },
-  ]
+  opponentJoined.value = false
+  peer.join(id)
+  players.value = [{ id: 'self', name: '你', ready: true, isSelf: true }]
   phase.value = 'waiting'
-  setTimeout(() => {
-    if (players.value[1]) players.value[1].ready = true
-    setTimeout(() => startMatch(['房主', '你'], 'online'), 700)
-  }, 1800)
+}
+
+const startAI = () => {
+  onlineMode.value = 'ai'
+  const athlete = ATHLETES_POOL[Math.floor(Math.random() * ATHLETES_POOL.length)]
+  aiAthlete.value = athlete
+  startMatch(['你', athlete.name + ' (AI)'], 'ai', { aiAth: athlete, selfIdx: 0 })
 }
 
 const startLocal = () => {
-  matchMode.value = 'local'
+  onlineMode.value = 'local'
   startMatch(['玩家 1', '玩家 2'], 'local')
 }
 
-const startMatch = (names: string[], mode: 'online' | 'local') => {
+const startMatch = (names: string[], mode: 'peer' | 'ai' | 'local', opts?: { aiAth?: ATHLETE; selfIdx?: number }) => {
+  const selfIdx = opts?.selfIdx ?? 0
+  const aiAth = opts?.aiAth
   currentRound.value = 0
   currentPlayerIdx.value = 0
   lastJumpResult.value = null
-  const flags = mode === 'local' ? ['🇨🇳', '🇺🇸'] : ['🇨🇳', '🇯🇵']
+  const flags = mode === 'local' ? ['🇨🇳', '🇺🇸'] : mode === 'ai' ? ['🇨🇳', aiAth?.flag || '🤖'] : ['🇨🇳', '🇯🇵']
   const colors = ['#38ef7d', '#f7971e']
   playerResults.value = names.map((n, i) => ({
     name: n,
@@ -83,6 +90,10 @@ const startMatch = (names: string[], mode: 'online' | 'local') => {
     color: colors[i],
     rounds: Array.from({ length: totalRounds }, () => ({ distance: null, foul: false, wind: 0 })),
     best: null,
+    isSelf: mode === 'local' ? true : i === selfIdx,
+    isAI: mode === 'ai' && i === 1,
+    aiAthlete: mode === 'ai' && i === 1 ? aiAth : undefined,
+    peerId: mode === 'peer' ? (i === selfIdx ? peer.peerId.value : 'opponent') : undefined,
   }))
   phase.value = 'play'
   nextTick(() => gameRef.value?.reset())
@@ -90,86 +101,115 @@ const startMatch = (names: string[], mode: 'online' | 'local') => {
 
 const finishRound = (res: { distance: number | null; isFoul: boolean; wind: number; action: AirAction }) => {
   const player = playerResults.value[currentPlayerIdx.value]
-  player.rounds[currentRound.value] = {
-    distance: res.isFoul ? null : res.distance,
-    foul: res.isFoul,
-    wind: res.wind,
-  }
+  player.rounds[currentRound.value] = { distance: res.isFoul ? null : res.distance, foul: res.isFoul, wind: res.wind }
   const valid = player.rounds.filter((r) => r.distance !== null).map((r) => r.distance!)
   player.best = valid.length ? Math.max(...valid) : null
-
-  lastJumpResult.value = {
-    player: player.name,
-    distance: res.isFoul ? null : res.distance,
-    foul: res.isFoul,
-    wind: res.wind,
+  lastJumpResult.value = { player: player.name, distance: res.isFoul ? null : res.distance, foul: res.isFoul, wind: res.wind }
+  if (onlineMode.value === 'peer' && player.isSelf) {
+    peer.sendJumpResult({ round: currentRound.value, distance: res.isFoul ? null : res.distance, isFoul: res.isFoul, wind: res.wind })
   }
+  setTimeout(() => { advanceTurn() }, 1600)
+}
 
-  setTimeout(() => {
-    if (currentPlayerIdx.value < playerResults.value.length - 1) {
-      currentPlayerIdx.value++
-      if (isCurrentSelfPlayerForIdx(currentPlayerIdx.value)) {
-        nextTick(() => gameRef.value?.reset())
-      }
+const advanceTurn = () => {
+  if (currentPlayerIdx.value < playerResults.value.length - 1) {
+    currentPlayerIdx.value++
+    if (isCurrentSelfPlayerForIdx(currentPlayerIdx.value)) nextTick(() => gameRef.value?.reset())
+  } else {
+    if (currentRound.value < totalRounds - 1) {
+      currentRound.value++
+      currentPlayerIdx.value = 0
+      if (isCurrentSelfPlayerForIdx(0)) nextTick(() => gameRef.value?.reset())
     } else {
-      if (currentRound.value < totalRounds - 1) {
-        currentRound.value++
-        currentPlayerIdx.value = 0
-        if (isCurrentSelfPlayerForIdx(0)) {
-          nextTick(() => gameRef.value?.reset())
-        }
-      } else {
-        phase.value = 'result'
-      }
+      phase.value = 'result'
     }
-  }, 1600)
+  }
 }
 
-// 在线模拟：对手（非自己）的回合自动完成
 const isCurrentSelfPlayer = computed(() => isCurrentSelfPlayerForIdx(currentPlayerIdx.value))
-
 const isCurrentSelfPlayerForIdx = (idx: number): boolean => {
-  if (matchMode.value === 'local') return true
-  const currentName = playerResults.value[idx]?.name
-  return !!currentName?.includes('你')
+  if (onlineMode.value === 'local') return true
+  return playerResults.value[idx]?.isSelf ?? false
 }
+const isCurrentAIPlayer = computed(() => playerResults.value[currentPlayerIdx.value]?.isAI ?? false)
 
-// 在线模式下对手回合自动跳
 let opponentAutoTimer: number | null = null
 watch(
-  [() => phase.value, isCurrentSelfPlayer, currentPlayerIdx],
+  [() => phase.value, isCurrentAIPlayer, currentPlayerIdx],
   () => {
-    if (phase.value !== 'play' || matchMode.value !== 'online') return
-    if (isCurrentSelfPlayer.value) return
+    if (phase.value !== 'play' || !isCurrentAIPlayer.value) return
     if (opponentAutoTimer) window.clearTimeout(opponentAutoTimer)
     opponentAutoTimer = window.setTimeout(() => {
       if (phase.value !== 'play') return
-      // 模拟一个距离
-      const wind = +(Math.random() * 7 - 3.5).toFixed(1)
-      const foul = Math.random() < 0.1
-      const base = 7 + Math.random() * 1.6
-      const d = foul ? null : +(base + (wind > 0 ? wind * 0.03 : wind * 0.05)).toFixed(2)
-      finishRound({ distance: d, isFoul: foul, wind, action: 'stride' })
+      const athlete = playerResults.value[currentPlayerIdx.value]?.aiAthlete
+      if (!athlete) return
+      const wind = +(Math.random() * (WIND.MAX - WIND.MIN) + WIND.MIN).toFixed(1)
+      const result = simulateAIJump(athlete, 'hard', wind)
+      finishRound({ distance: result.distance, isFoul: result.isFoul, wind: result.windReading, action: result.airAction })
     }, 1800)
   },
   { immediate: true }
 )
 
-const rankedPlayers = computed(() =>
-  [...playerResults.value].sort((a, b) => (b.best ?? -1) - (a.best ?? -1))
-)
+peer.on('join-room', (msg) => {
+  if (onlineMode.value !== 'peer' || phase.value !== 'waiting') return
+  const joiner = msg.payload as { id: string; name: string; ready: boolean }
+  players.value.push({ id: joiner.id, name: '对手', ready: true, isSelf: false })
+  opponentJoined.value = true
+  setTimeout(() => {
+    peer.sendStartMatch([{ id: peer.peerId.value, name: '你', ready: true }, { id: joiner.id, name: '对手', ready: true }])
+    startMatch(['你', '对手'], 'peer', { selfIdx: 0 })
+  }, 700)
+})
+
+peer.on('start-match', () => {
+  if (onlineMode.value !== 'peer' || phase.value !== 'waiting') return
+  opponentJoined.value = true
+  players.value.push({ id: 'host', name: '房主', ready: true, isSelf: false })
+  setTimeout(() => { startMatch(['对手', '你'], 'peer', { selfIdx: 1 }) }, 700)
+})
+
+peer.on('jump-result', (msg) => {
+  if (onlineMode.value !== 'peer' || phase.value !== 'play') return
+  if (isCurrentSelfPlayer.value) return
+  const result = msg.payload as { round: number; distance: number | null; isFoul: boolean; wind: number }
+  if (!result) return
+  const player = playerResults.value[currentPlayerIdx.value]
+  if (!player || player.isSelf) return
+  player.rounds[currentRound.value] = { distance: result.isFoul ? null : result.distance, foul: result.isFoul, wind: result.wind }
+  const valid = player.rounds.filter((r) => r.distance !== null).map((r) => r.distance!)
+  player.best = valid.length ? Math.max(...valid) : null
+  lastJumpResult.value = { player: player.name, distance: result.isFoul ? null : result.distance, foul: result.isFoul, wind: result.wind }
+  setTimeout(() => advanceTurn(), 1600)
+})
+
+const rankedPlayers = computed(() => [...playerResults.value].sort((a, b) => (b.best ?? -1) - (a.best ?? -1)))
 
 const backHome = () => {
   if (opponentAutoTimer) window.clearTimeout(opponentAutoTimer)
+  peer.leave()
   router.push('/')
 }
 const backToLobby = () => {
   if (opponentAutoTimer) window.clearTimeout(opponentAutoTimer)
+  peer.leave()
   phase.value = 'lobby'
+  joinRoomIdInput.value = ''
+  opponentJoined.value = false
 }
 const rematch = () => {
-  const names = playerResults.value.map((p) => p.name)
-  startMatch(names, matchMode.value)
+  if (onlineMode.value === 'ai') {
+    const athlete = ATHLETES_POOL[Math.floor(Math.random() * ATHLETES_POOL.length)]
+    aiAthlete.value = athlete
+    startMatch(['你', athlete.name + ' (AI)'], 'ai', { aiAth: athlete, selfIdx: 0 })
+  } else if (onlineMode.value === 'peer') {
+    const names = playerResults.value.map((p) => p.name)
+    const selfIdx = playerResults.value.findIndex((p) => p.isSelf)
+    startMatch(names, 'peer', { selfIdx: selfIdx >= 0 ? selfIdx : 0 })
+  } else {
+    const names = playerResults.value.map((p) => p.name)
+    startMatch(names, 'local')
+  }
 }
 </script>
 
@@ -188,15 +228,15 @@ const rematch = () => {
         <div class="lobby-card online" @click="createRoom">
           <div class="icon">🏠</div>
           <h2>创建房间</h2>
-          <p>成为房主，等好友加入，然后开跳</p>
-          <div class="hint">· 支持4人 · 语音聊天</div>
+          <p>创建房间等待好友加入</p>
+          <div class="hint">· BroadcastChannel · 同设备跨标签页</div>
           <button class="action-btn">创建房间 →</button>
         </div>
-        <div class="lobby-card online" @click="joinRoom">
-          <div class="icon">🚪</div>
-          <h2>快速匹配</h2>
-          <p>全球匹配一位在线选手，一决高下</p>
-          <div class="hint">· 平均等待 3 秒</div>
+        <div class="lobby-card online" @click="startAI">
+          <div class="icon">🤖</div>
+          <h2>AI 对手匹配</h2>
+          <p>匹配一位 AI 选手进行对战</p>
+          <div class="hint">· 物理引擎模拟 · 无需网络</div>
           <button class="action-btn alt">开始匹配 →</button>
         </div>
         <div class="lobby-card local" @click="startLocal">
@@ -207,7 +247,16 @@ const rematch = () => {
           <button class="action-btn local-btn">开始双人对局 →</button>
         </div>
       </div>
-    </div>
+    
+      <div class="join-room-section">
+        <h3>🔗 加入已有房间</h3>
+        <p>输入好友的房间号，跨标签页加入对战</p>
+        <div class="join-room-form">
+          <input v-model="joinRoomIdInput" placeholder="输入6位房间号" class="room-input" maxlength="6" />
+          <button class="action-btn" @click="handleJoinRoom">加入房间</button>
+        </div>
+      </div>
+</div>
 
     <!-- 等待 -->
     <div v-else-if="phase === 'create' || phase === 'waiting'" class="waiting">
@@ -216,9 +265,9 @@ const rematch = () => {
           <span v-if="isHost">🏠 房间已创建</span>
           <span v-else>🚪 正在加入房间…</span>
         </div>
-        <div v-if="roomId" class="room-id">
+        <div v-if="peer.roomId" class="room-id">
           <div class="lbl">房间号</div>
-          <div class="id">{{ roomId }}</div>
+          <div class="id">{{ peer.roomId }}</div>
           <div class="sub">分享给朋友加入比赛</div>
         </div>
         <div class="players-list">
@@ -229,13 +278,13 @@ const rematch = () => {
               {{ p.ready ? '✓ 已准备' : '准备中…' }}
             </div>
           </div>
-          <div v-if="players.length < 4" class="player-row empty">
+          <div v-if="players.length < 2" class="player-row empty">
             <div class="avatar">➕</div>
             <div class="nm">等待玩家加入…</div>
             <div class="status">—</div>
           </div>
         </div>
-        <div class="starting-hint" v-if="players.filter(p => p.ready).length >= 2">
+        <div class="starting-hint" v-if="opponentJoined">
           <span class="pulse-dot"></span> 人齐了，比赛即将开始…
         </div>
       </div>
@@ -245,14 +294,14 @@ const rematch = () => {
     <div v-else-if="phase === 'play'" class="playing">
       <div class="play-top">
         <div class="round-info">
-          <div class="stage">🏟️ {{ matchMode === 'local' ? '本地双人' : '在线对战' }}</div>
+          <div class="stage">🏟️ {{ onlineMode === 'local' ? '本地双人' : onlineMode === 'ai' ? 'AI 对战' : '在线对战' }}</div>
           <div class="round">第 {{ currentRound + 1 }} / {{ totalRounds }} 轮</div>
         </div>
         <div class="turn-player" :style="{ borderColor: playerResults[currentPlayerIdx]?.color }">
           <span class="flag">{{ playerResults[currentPlayerIdx]?.flag }}</span>
           <span class="nm">
             {{ playerResults[currentPlayerIdx]?.name }}
-            <span v-if="!isCurrentSelfPlayer" class="auto-label">（对手回合·自动进行）</span>
+            <span v-if="!isCurrentSelfPlayer" class="auto-label">{{ onlineMode === 'ai' ? '（AI 对手回合·自动进行）' : '（对手回合）' }}</span>
           </span>
         </div>
       </div>
@@ -319,7 +368,7 @@ const rematch = () => {
     <div v-else-if="phase === 'result'" class="result-view">
       <div class="result-header">
         <h1>🏁 对局结束</h1>
-        <p>{{ matchMode === 'local' ? '本地双人' : '在线对战' }} · 6 轮最终排名</p>
+        <p>{{ onlineMode === 'local' ? '本地双人' : onlineMode === 'ai' ? 'AI 对战' : '在线对战' }} · 6 轮最终排名</p>
       </div>
 
       <div class="top-3">
@@ -344,7 +393,6 @@ const rematch = () => {
     </div>
   </div>
 </template>
-
 <style scoped>
 .page-wrap {
   min-height: 100vh;
@@ -795,4 +843,45 @@ const rematch = () => {
   background: rgba(255,255,255,0.1);
   border: 1px solid rgba(255,255,255,0.2);
 }
+
+.join-room-section {
+  margin-top: 32px;
+  background: rgba(255,255,255,0.06);
+  border-radius: 18px;
+  padding: 24px;
+  border: 1px solid rgba(255,255,255,0.1);
+}
+.join-room-section h3 {
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+.join-room-section p {
+  color: rgba(255,255,255,0.55);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+.join-room-form {
+  display: flex;
+  gap: 12px;
+}
+.room-input {
+  flex: 1;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 10px;
+  padding: 10px 16px;
+  color: white;
+  font-size: 16px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  outline: none;
+}
+.room-input::placeholder {
+  color: rgba(255,255,255,0.3);
+  letter-spacing: 1px;
+}
+.join-room-form .action-btn {
+  white-space: nowrap;
+}
+
 </style>

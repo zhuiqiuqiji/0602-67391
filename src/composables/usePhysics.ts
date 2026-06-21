@@ -185,7 +185,7 @@ export function usePhysics() {
       appliedDistanceBonus.value = landBonus.landingBonus
       landingMetrics.value = landBonus
 
-      if (landBonus.landingBonus > 1) {
+      if (landBonus.landingBonus !== 1) {
         const bonusPx = (athlete.value.x - SCENE.TAKE_OFF_BOARD_POSITION) * (landBonus.landingBonus - 1)
         athlete.value.x += bonusPx
       }

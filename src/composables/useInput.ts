@@ -18,26 +18,18 @@ export function useInput() {
         isSpacePressed.value = true
         spaceJustReleased.value = false
       }
-    }
-    if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+    } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
       e.preventDefault()
       pendingAirAction.value = 'hang'
-    }
-    if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+    } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
       e.preventDefault()
       pendingAirAction.value = 'tuck'
-    }
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
       e.preventDefault()
       pendingAirAction.value = 'stride'
-    }
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
       e.preventDefault()
       landingInputValue.value = Math.max(-1, landingInputValue.value - 0.6)
-    }
-    if (e.code === 'Space') {
-      e.preventDefault()
-      landingInputValue.value = Math.min(1, landingInputValue.value + 0.5)
     }
   }
 

@@ -1,0 +1,5 @@
+﻿const fs = require('fs')
+let c = fs.readFileSync('src/pages/OnlineMode.vue', 'utf8')
+c = c.replace("import type { AirAction } from '@/utils/constants'", "import { useOnlinePeer } from '@/composables/useOnlinePeer'\nimport { simulateAIJump } from '@/composables/useAIOpponent'\nimport { ATHLETES_POOL, WIND } from '@/utils/constants'\nimport type { AirAction, ATHLETE } from '@/utils/constants'")
+fs.writeFileSync('src/pages/OnlineMode.vue', c, 'utf8')
+console.log('step1 done')
